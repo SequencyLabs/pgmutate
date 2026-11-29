@@ -59,8 +59,17 @@ watchdog_seconds = 900
 app = "src"
 ```
 
+## PostgreSQL fixtures
+
+To mutate `sql_globs` definitions, your test suite must provide three pytest fixtures (names configurable above):
+
+- `url_fixture` (default `postgres`): session-scoped fixture returning a PostgreSQL connection URL string.
+- `template_fixture` (default `migrated_template`): session-scoped fixture returning the name of the migrated template database.
+- `db_fixture` (default `scratch_db`): function-scoped fixture returning a scratch database URL cloned from that template.
+
 ## Limits
 
+- Requires POSIX (`SIGALRM`, `os.killpg`) and synchronous `psycopg.Cursor` (`AsyncCursor` is not wrapped).
 - SQL mutations do not remove locks or `FOR UPDATE` clauses.
 - Dynamic SQL strings (f-strings, `%`, `.format`) receive no `pysql` mutants.
 - PostgreSQL SQLSTATE class 42 errors mark a `pysql` mutant invalid. Class 22 errors count as kills.

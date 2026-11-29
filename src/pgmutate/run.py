@@ -66,12 +66,17 @@ def run_shards(
             return subprocess.Popen(cmd, env=env, stdout=log, stderr=log, start_new_session=True)
 
     for phase in phases:
+        if phase == "kept" and not config.keep_prefixes:
+            continue
         running = {n: spawn(n, phase) for n in range(shards)}
         started = dict.fromkeys(running, time.time())
+        last_size = {n: (resolved_out / f"results-{n}.jsonl").stat().st_size if (resolved_out / f"results-{n}.jsonl").exists() else 0 for n in running}
+        stalled = dict.fromkeys(running, 0)
         while running:
-            time.sleep(10)
+            time.sleep(0.5)
             for n, process in list(running.items()):
                 results = resolved_out / f"results-{n}.jsonl"
+                size = results.stat().st_size if results.exists() else 0
                 heard = max(started[n], results.stat().st_mtime if results.exists() else 0)
                 if process.poll() is None and time.time() - heard > timeout:
                     os.killpg(process.pid, signal.SIGKILL)
@@ -79,6 +84,12 @@ def run_shards(
                 if process.returncode is None:
                     continue
                 if process.returncode in (3, -signal.SIGKILL):
+                    stalled[n] = 0 if size > last_size[n] else stalled[n] + 1
+                    last_size[n] = size
+                    if stalled[n] >= 2:
+                        print(f"{phase} shard {n} stopped after repeated exits without progress ({process.returncode})")
+                        del running[n]
+                        continue
                     running[n] = spawn(n, phase)
                     started[n] = time.time()
                 else:

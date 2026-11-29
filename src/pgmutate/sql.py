@@ -6,8 +6,8 @@ from dataclasses import dataclass
 TOKEN = re.compile(
     r"""
     (?P<space>\s+) | (?P<comment>--[^\n]*|/\*.*?\*/) | (?P<string>'(?:[^']|'')*') | (?P<dollar>\$\w*\$)
-  | (?P<param>\$\d+) | (?P<word>[A-Za-z_]\w*) | (?P<quoted>"(?:[^"]|"")*") | (?P<number>\d+(?:\.\d+)?)
-  | (?P<op>[<>=!:+\-*/|&~^%#@]+) | (?P<punct>.)""",
+  | (?P<param>\$\d+) | (?P<pyparam>%(?:\([^)]*\))?[sbt]) | (?P<word>[A-Za-z_]\w*) | (?P<quoted>"(?:[^"]|"")*")
+  | (?P<number>\d+(?:\.\d+)?) | (?P<op>(?:(?!%(?:\([^)]*\))?[sbt])[<>=!:+\-*/|&~^%#@])+) | (?P<punct>.)""",
     re.X | re.S,
 )
 COMPARISONS = {"=": ["<>"], "<>": ["="], "!=": ["="], "<": ["<=", ">="], "<=": ["<", ">"], ">": [">=", "<="], ">=": [">", "<"]}

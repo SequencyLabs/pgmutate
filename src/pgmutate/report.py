@@ -2,7 +2,6 @@
 
 import csv
 import json
-from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,7 +61,7 @@ def build_report(
 ) -> ReportSummary:
     raw_mutants: list[dict[str, object]] = json.loads((out / "mutants.json").read_text(encoding="utf-8"))
     mutants = {str(m["id"]): m for m in raw_mutants if matches_prefix(str(m["id"]), only)}
-    cells: dict[str, dict[str, str]] = defaultdict(dict)
+    cells: dict[str, dict[str, str]] = {}
     seconds: dict[str, float] = {}
     invalid: set[str] = set()
 
@@ -76,7 +75,7 @@ def build_report(
             elif result == "invalid":
                 invalid.add(mutant)
             elif result in (*KILLED, "survived"):
-                cells[mutant][test] = KILLS.get(result, ".")
+                cells.setdefault(mutant, {})[test] = KILLS.get(result, ".")
 
     tests = sorted(seconds)
     with (out / "matrix.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -84,9 +83,10 @@ def build_report(
         writer.writerow(["mutant", "package", "file", "line", "change", *tests])
         for mutant_id, mutant in mutants.items():
             if mutant_id not in invalid:
+                row_cells = cells.get(mutant_id, {})
                 writer.writerow([
                     mutant_id, mutant["package"], mutant["file"], mutant["line"], mutant["change"],
-                    *(cells[mutant_id].get(test, "") for test in tests),
+                    *(row_cells.get(test, "") for test in tests),
                 ])
 
     killers = {m: {t for t, cell in row.items() if cell in ("K", "T")} for m, row in cells.items()}

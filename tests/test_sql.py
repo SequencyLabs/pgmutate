@@ -107,3 +107,10 @@ def test_reports_exact_line_numbers():
     generated = sql.mutants(query, whole=True)
     gt_mutant = next(m for m in generated if m.description == "> -> >=")
     assert gt_mutant.line == 3
+
+
+def test_psycopg_placeholder_without_spaces_still_mutates_comparison():
+    found = sql.mutants("SELECT id FROM items WHERE a=%s AND b>=%s", whole=True)
+    descriptions = {m.description for m in found}
+    assert "= -> <>" in descriptions
+    assert ">= -> >" in descriptions

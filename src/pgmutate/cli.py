@@ -35,7 +35,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     run.add_argument("--keep", type=Path, default=None)
     run.add_argument("--shards", type=int, default=4)
     run.add_argument("--only", default="")
-    run.add_argument("--phases", nargs="+", default=["kept", "rest"], choices=["kept", "rest"])
+    run.add_argument("--phases", default="kept,rest")
     run.add_argument("--watchdog", type=int, default=None)
     run.add_argument("paths", nargs="*")
 
@@ -70,7 +70,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         paths = tuple(args.paths) if args.paths else cfg.tests
         if not paths:
             parser.error("no test paths specified on the command line or in config `tests`")
-        run_shards(args.out, cfg, args.shards, args.only, args.phases, paths, args.config, args.keep, args.watchdog)
+        phases = [part.strip() for part in args.phases.split(",") if part.strip()]
+        if not phases or any(part not in ("kept", "rest") for part in phases):
+            parser.error("--phases must be a comma-separated subset of kept,rest")
+        run_shards(args.out, cfg, args.shards, args.only, phases, paths, args.config, args.keep, args.watchdog)
         return
 
     cfg = load_config(args.config, keep_override=args.keep)

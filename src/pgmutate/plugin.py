@@ -70,6 +70,7 @@ class _Session:
     tables: set[str] = field(default_factory=set)
     server: dict[str, str] = field(default_factory=dict)
     done: set[tuple[str, str]] = field(default_factory=set)
+    broken_tests: set[str] = field(default_factory=set)
     kept_killed: set[str] = field(default_factory=set)
     refused: set[str] = field(default_factory=set)
     refusal: bool = False
@@ -80,6 +81,8 @@ class _Session:
     def note(self, row: dict[str, object]) -> None:
         test, mutant, result = str(row["test"]), str(row["mutant"]), str(row["result"])
         self.done.add((test, mutant))
+        if result == "broke the process" and not mutant:
+            self.broken_tests.add(test)
         if is_kept(test, self.config.keep_prefixes) and result in KILLED:
             self.kept_killed.add(mutant)
         if result == "invalid":
@@ -361,6 +364,8 @@ def _broken(session: _Session, test: str, mutant: str) -> None:
 def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> bool:
     session = _session()
     test = item.nodeid
+    if test in session.broken_tests:
+        return True
     after = next(
         (i for i in item.session.items if i is not item and i.parent is item.parent),
         next((i for i in item.session.items if i is not item), None),

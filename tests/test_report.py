@@ -102,3 +102,26 @@ def test_build_report_only_and_drop_filters(tmp_path: Path):
     assert summary.package_stats[0].killed == 0
     assert summary.package_stats[0].survived == 1
     assert summary.tests == ["t_keep"]
+
+
+def test_unrun_mutants_are_not_counted_as_run_or_survived(tmp_path: Path):
+    mutants = [
+        {"id": "db.v#1", "kind": "sql", "package": "db", "file": "v.sql", "line": 1, "change": "= -> <>"},
+        {"id": "app.f#1", "kind": "python", "package": "app", "file": "a.py", "line": 2, "change": "+ -> -"},
+    ]
+    (tmp_path / "mutants.json").write_text(json.dumps(mutants), encoding="utf-8")
+    (tmp_path / "results-0.jsonl").write_text(
+        "\n".join([
+            json.dumps({"test": "test_a", "mutant": "", "result": "clean", "seconds": 0.1}),
+            json.dumps({"test": "test_a", "mutant": "app.f#1", "result": "killed", "seconds": 0.1}),
+        ])
+        + "\n",
+        encoding="utf-8",
+    )
+
+    summary = report.build_report(tmp_path)
+    by_pkg = {s.package: s for s in summary.package_stats}
+    assert by_pkg["db"].generated == 1
+    assert by_pkg["db"].run == 0
+    assert by_pkg["db"].survived == 0
+    assert summary.survivors == []
