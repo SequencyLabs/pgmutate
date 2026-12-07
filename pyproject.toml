@@ -22,7 +22,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    "mutmut==3.9.0",
+    "mutmut==3.10.0",
     "psycopg>=3.2",
     "pytest>=8.0",
 ]
