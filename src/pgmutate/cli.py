@@ -1,5 +1,3 @@
-"""Command-line entry point for pgmutate (`generate`, `run`, `report`)."""
-
 import argparse
 from collections.abc import Sequence
 from dataclasses import replace

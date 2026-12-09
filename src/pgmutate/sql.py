@@ -1,5 +1,3 @@
-"""Mutants of a PostgreSQL view, function, or query."""
-
 import re
 from dataclasses import dataclass
 

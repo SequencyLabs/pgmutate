@@ -1,5 +1,3 @@
-"""Configuration loading and prefix helpers for pgmutate."""
-
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path

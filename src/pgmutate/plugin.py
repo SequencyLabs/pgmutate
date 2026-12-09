@@ -1,11 +1,3 @@
-"""A pytest plugin that runs each test once clean, recording which Python functions, `pysql` literals, and PostgreSQL
-tables it reaches, then re-runs it under each reached mutant and appends one JSONL line per run to
-`OUT/results-<shard>.jsonl`.
-
-One pytest session executes every run so PostgreSQL starts and migrations apply once. Each shard owns mutants by
-SHA-256 hash and skips runs already present in its log, so restarted shards resume cleanly.
-"""
-
 import hashlib
 import importlib
 import json
@@ -48,8 +40,7 @@ class Timeout(Exception):
 
 
 class MutantExit(BaseException):
-    """Raised in place of `os._exit` under a mutant so a test that triggers an immediate exit fails instead of
-    killing the shard process."""
+    ...
 
 
 def _refuse_exit(status: int) -> NoReturn:
@@ -264,7 +255,6 @@ def pytest_fixture_setup(fixturedef: FixtureDef[object], request: SubRequest) ->
 
 
 def _probe(session: _Session, url: str) -> None:
-    """Record touched tables in the configured PostgreSQL schemas once other connections close and flush stats."""
     with psycopg.connect(url, autocommit=True) as conn:
         deadline = time.monotonic() + 10
         while (
@@ -287,7 +277,6 @@ def _probe(session: _Session, url: str) -> None:
 
 
 def _define(session: _Session, text: str) -> bool:
-    """Apply a SQL definition to the template database each test copies. Returns False when PostgreSQL refuses it."""
     with psycopg.connect(make_conninfo(session.server["url"], dbname=session.server["template"])) as conn:
         try:
             conn.execute(text.encode())

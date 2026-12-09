@@ -1,5 +1,3 @@
-"""Runs tests under every mutant in OUT across parallel shards, restarting dead or silent shards."""
-
 import os
 import signal
 import subprocess

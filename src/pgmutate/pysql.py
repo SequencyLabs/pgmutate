@@ -1,11 +1,3 @@
-"""SQL held in Python strings, which mutmut cannot mutate meaningfully: mutmut skips module-level constants and only
-garbles strings inside functions. `mutants` finds each string literal of a source file that holds a SQL query and
-produces `sql.mutants` of it. A test run swaps a query for its mutant where the code hands it to psycopg (`swap.py`).
-
-A mutant that adds or drops a placeholder is left out, since psycopg refuses it for every test. A query built at
-runtime (an f-string, `%`, or `.format`) matches no literal, so it gets no mutant.
-"""
-
 import ast
 import re
 from collections import Counter
@@ -18,7 +10,6 @@ MIN_LENGTH = 25
 
 
 def queries(code: str) -> list[ast.Constant]:
-    """The string literals of `code` that hold a query, leaving out docstrings and the parts of f-strings."""
     tree = ast.parse(code)
     skip: set[int] = set()
     for node in ast.walk(tree):
@@ -40,7 +31,6 @@ def queries(code: str) -> list[ast.Constant]:
 
 
 def mutants(path: str, code: str, package: str) -> list[dict[str, object]]:
-    """Generate `pysql` mutant records for every distinct SQL string literal in `code`."""
     found: list[dict[str, object]] = []
     seen: set[str] = set()
     for node in queries(code):

@@ -1,5 +1,3 @@
-"""Builds the kill matrix from shard results and identifies redundant or unmeasured tests."""
-
 import csv
 import json
 from dataclasses import dataclass

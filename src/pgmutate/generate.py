@@ -1,5 +1,3 @@
-"""Writes mutants to OUT: mutated Python sources behind mutmut trampolines in OUT/py, and OUT/mutants.json."""
-
 import ast
 import difflib
 import json

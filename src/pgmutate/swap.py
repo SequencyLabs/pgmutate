@@ -1,12 +1,3 @@
-"""Swaps SQL literals held in Python strings (`pysql.py`) for their active mutant where the code hands a query to
-psycopg. `install` wraps psycopg's `execute`, `executemany`, `copy`, and `sql.SQL` once per process.
-
-A mutant PostgreSQL refuses for syntax, a name, or a type (SQLSTATE class 42) counts as invalid, not killed, for every
-test, since no data changes that. `refused` reads the SQLSTATE from the exception chain that failed the test, so it
-also catches refusals raised later during pipeline sync or result fetching. A data error (class 22) depends on the
-test's data and counts as a kill.
-"""
-
 import functools
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -21,7 +12,6 @@ _CURSOR_METHODS = ("execute", "executemany", "copy")
 
 
 class QuerySwapper:
-    """Tracks observed SQL literals and substitutes the active `pysql` mutant on psycopg calls."""
 
     def __init__(self) -> None:
         self.originals: set[str] = set()
@@ -48,7 +38,6 @@ class QuerySwapper:
         self.applied = False
 
     def refused(self, error: BaseException | None) -> bool:
-        """Return True when the active mutant was sent and PostgreSQL refused it with SQLSTATE class 42."""
         if not self.applied:
             return False
         visited: set[int] = set()
@@ -61,7 +50,6 @@ class QuerySwapper:
         return False
 
     def from_source(self) -> bool:
-        """Return True when the caller that invoked psycopg belongs to the mutated source tree."""
         if not self.source:
             return False
         try:
@@ -86,7 +74,6 @@ class QuerySwapper:
         return query
 
     def install(self, source: Path, listed: Sequence[Mapping[str, object]]) -> None:
-        """Wrap psycopg cursor methods and `sql.SQL.__init__` idempotently."""
         self.configure(source, listed)
         if self._installed:
             return
@@ -115,7 +102,6 @@ class QuerySwapper:
         self._installed = True
 
     def uninstall(self) -> None:
-        """Restore original psycopg methods if installed."""
         if not self._installed:
             return
         for name, original in self._original_cursor_methods.items():
