@@ -10,8 +10,6 @@ This repository is a read-only mirror from our internal codebase. We monitor iss
 pip install pgmutate
 ```
 
-Requires Python 3.12 or newer. `pgmutate` pins `mutmut==3.8.1`.
-
 ## Usage
 
 ```bash
