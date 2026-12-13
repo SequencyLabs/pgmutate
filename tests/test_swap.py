@@ -4,6 +4,7 @@ import psycopg
 from psycopg import errors as pg_errors
 from psycopg import sql as psql
 
+from pgmutate import swap
 from pgmutate.swap import QuerySwapper
 
 
@@ -61,7 +62,28 @@ def test_install_wraps_psycopg_sql_idempotently_and_uninstall_restores(tmp_path:
         swapper.activate({"original": orig, "text": mutated})
         assert psql.SQL(orig).as_string() == mutated
         assert swapper.applied
+        assert psql.SQL(obj=orig).as_string() == mutated
     finally:
         swapper.uninstall()
 
     assert psql.SQL(orig).as_string() == orig
+
+
+def test_a_query_from_the_mutated_source_that_has_no_mutant_is_reported(tmp_path: Path):
+    swapper = QuerySwapper()
+    caller = compile("psql.SQL('SELECT id FROM items WHERE active = true')", str(tmp_path / "repo.py"), "exec")
+    try:
+        swapper.install(tmp_path, [])
+        exec(caller, {"psql": psql})
+        psql.SQL("SELECT id FROM elsewhere WHERE active = true")
+    finally:
+        swapper.uninstall()
+    assert swapper.other == {"SELECT id FROM items WHERE active = true"}
+
+
+def test_replacement_and_label_are_pure():
+    active = {"original": "SELECT a FROM t", "text": "SELECT b FROM t"}
+    assert swap._replacement("SELECT a FROM t", active) == "SELECT b FROM t"
+    assert swap._replacement("SELECT c FROM t", active) is None
+    assert swap._replacement("SELECT a FROM t", None) is None
+    assert swap._label("SELECT  a\n  FROM t") == "SELECT a FROM t"

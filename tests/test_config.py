@@ -1,10 +1,9 @@
-import os
 from pathlib import Path
 
 import pytest
 
-from pgmutate.config import Config, is_kept, load_config, matches_prefix, parse_prefixes
-from pgmutate.run import build_shard_command, build_shard_env
+from pgmutate import config
+from pgmutate.config import is_kept, load_config, matches_prefix, parse_prefixes
 
 
 def test_load_config_from_toml_and_keep_file(tmp_path: Path):
@@ -54,22 +53,27 @@ def test_prefix_helpers():
     assert is_kept("tests/e2e/test_a", ("tests/e2e/",))
 
 
-def test_shard_command_and_env_preserve_pythonpath(tmp_path: Path):
-    cfg = Config(pytest_cmd=("uv", "run", "pytest"))
-    cmd = build_shard_command(cfg, ["tests/test_a.py"])
-    assert cmd == ["uv", "run", "pytest", "-p", "pgmutate.plugin", "-p", "no:cacheprovider", "-q", "tests/test_a.py"]
+def test_load_config_without_a_file_uses_the_defaults_and_the_keep_override(tmp_path: Path, monkeypatch):
+    (tmp_path / "keep.txt").write_text("tests/e2e/\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    cfg = load_config(None, keep_override=Path("keep.txt"))
+    assert cfg.root == tmp_path.resolve()
+    assert cfg.keep_file == (tmp_path / "keep.txt").resolve()
+    assert cfg.keep_prefixes == ("tests/e2e/",)
+    assert (cfg.sql_package, cfg.sql_schemas, cfg.db_fixture, cfg.watchdog_seconds) == ("sql", ("public",), "scratch_db", 900)
 
-    env = build_shard_env(
-        tmp_path,
-        shard_index=1,
-        shards=4,
-        phase="kept",
-        only="app.",
-        config_path=tmp_path / "pgmutate.toml",
-        base_env={"PYTHONPATH": "/existing/path"},
-    )
-    assert env["PYTHONPATH"] == f"{tmp_path / 'py'}{os.pathsep}/existing/path"
-    assert env["PGMUTATE_SHARD"] == "1/4"
-    assert env["PGMUTATE_TESTS"] == "kept"
-    assert env["PGMUTATE_ONLY"] == "app."
-    assert env["PGMUTATE_CONFIG"] == str((tmp_path / "pgmutate.toml").resolve())
+
+def test_config_resolves_paths_from_values_without_touching_the_filesystem():
+    base = Path("/repo/scripts/mutate")
+    data: dict[str, object] = {"root": "../..", "keep_file": "keep.txt", "keep_prefixes": ["tests/a.py::"], "packages": {"app": "src/app"}}
+    keep_file = config._keep_file(data, base, None)
+    assert keep_file == Path("/repo/scripts/mutate/keep.txt")
+    assert config._keep_file(data, base, Path("/elsewhere/keep.txt")) == Path("/elsewhere/keep.txt")
+    assert config._keep_prefixes("# note\n\n tests/b.py:: \n") == ("tests/b.py::",)
+
+    cfg = config._config(data, base, keep_file, ("tests/b.py::",))
+    assert cfg.root == Path("/repo")
+    assert cfg.packages == {"app": Path("/repo/src/app")}
+    assert cfg.keep_prefixes == ("tests/a.py::", "tests/b.py::")
+    with pytest.raises(ValueError, match="packages"):
+        config._config({"packages": {"app": 1}}, base, None, ())

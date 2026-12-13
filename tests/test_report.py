@@ -125,3 +125,8 @@ def test_unrun_mutants_are_not_counted_as_run_or_survived(tmp_path: Path):
     assert by_pkg["db"].run == 0
     assert by_pkg["db"].survived == 0
     assert summary.survivors == []
+
+
+def test_rows_parses_text_and_skips_blank_lines():
+    text = json.dumps({"test": "t", "mutant": "m", "result": "started"}) + "\n\n"
+    assert report._rows(text) == [{"test": "t", "mutant": "m", "result": "unfinished"}]

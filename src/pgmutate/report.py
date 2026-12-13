@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pgmutate.config import is_kept, matches_prefix
+from pgmutate.records import Result
 
-KILLS = {"killed": "K", "timeout": "T"}
+KILLS = {Result.KILLED: "K", Result.TIMEOUT: "T"}
 KILLED = tuple(KILLS)
 
 
@@ -30,25 +31,27 @@ class ReportSummary:
 
 
 def rows(path: Path) -> list[dict[str, object]]:
-    if not path.exists():
-        return []
+    return _rows(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def _rows(text: str) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
     started: dict[tuple[object, object], dict[str, object]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in text.splitlines():
         if not line.strip():
             continue
         row = json.loads(line)
         pair = (row["test"], row["mutant"])
-        if row["result"] == "started":
+        if row["result"] == Result.STARTED:
             started[pair] = row
             continue
         started.pop(pair, None)
-        if row["result"] == "broke the process":
+        if row["result"] == Result.BROKE:
             last = max((i for i, r in enumerate(found) if r["test"] == row["test"] and r["mutant"] == ""), default=-1)
             if last >= 0:
                 found = found[:last] + [r for r in found[last:] if r["test"] != row["test"]]
         found.append(row)
-    return found + [row | {"result": "unfinished"} for row in started.values()]
+    return found + [row | {"result": Result.UNFINISHED} for row in started.values()]
 
 
 def build_report(
@@ -59,44 +62,52 @@ def build_report(
 ) -> ReportSummary:
     raw_mutants: list[dict[str, object]] = json.loads((out / "mutants.json").read_text(encoding="utf-8"))
     mutants = {str(m["id"]): m for m in raw_mutants if matches_prefix(str(m["id"]), only)}
-    cells: dict[str, dict[str, str]] = {}
+    results = [row for shard in sorted(out.glob("results-*.jsonl")) for row in rows(shard)]
+    summary, matrix = _summarize(mutants, results, keep_prefixes, drop)
+    with (out / "matrix.csv").open("w", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerows(matrix)
+    (out / "survivors.json").write_text(json.dumps(summary.survivors, indent=1), encoding="utf-8")
+    (out / "redundant.json").write_text(json.dumps(summary.redundant, indent=1), encoding="utf-8")
+    return summary
+
+
+def _summarize(
+    mutants: dict[str, dict[str, object]],
+    results: list[dict[str, object]],
+    keep_prefixes: tuple[str, ...],
+    drop: tuple[str, ...],
+) -> tuple[ReportSummary, list[list[object]]]:
+    outcomes: dict[str, dict[str, str]] = {}
     seconds: dict[str, float] = {}
     invalid: set[str] = set()
-
-    for shard in sorted(out.glob("results-*.jsonl")):
-        for row in rows(shard):
-            test, mutant, result = str(row["test"]), str(row["mutant"]), str(row["result"])
-            if (drop and test.startswith(drop)) or (mutant and mutant not in mutants):
-                continue
-            if not mutant:
-                seconds[test] = float(str(row.get("seconds", 0)))
-            elif result == "invalid":
-                invalid.add(mutant)
-            elif result in (*KILLED, "survived"):
-                cells.setdefault(mutant, {})[test] = KILLS.get(result, ".")
+    for row in results:
+        test, mutant, result = str(row["test"]), str(row["mutant"]), str(row["result"])
+        if test.startswith(drop) or (mutant and mutant not in mutants):
+            continue
+        if not mutant:
+            seconds[test] = float(str(row.get("seconds", 0)))
+        elif result == Result.INVALID:
+            invalid.add(mutant)
+        elif result in (*KILLED, Result.SURVIVED):
+            outcomes.setdefault(mutant, {})[test] = result
 
     tests = sorted(seconds)
-    with (out / "matrix.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["mutant", "package", "file", "line", "change", *tests])
-        for mutant_id, mutant in mutants.items():
-            if mutant_id not in invalid:
-                row_cells = cells.get(mutant_id, {})
-                writer.writerow([
-                    mutant_id, mutant["package"], mutant["file"], mutant["line"], mutant["change"],
-                    *(row_cells.get(test, "") for test in tests),
-                ])
+    matrix: list[list[object]] = [["mutant", "package", "file", "line", "change", *tests]]
+    matrix.extend(
+        [mid, m["package"], m["file"], m["line"], m["change"], *(_cell(outcomes.get(mid, {}).get(t)) for t in tests)]
+        for mid, m in mutants.items()
+        if mid not in invalid
+    )
 
-    killers = {m: {t for t, cell in row.items() if cell in ("K", "T")} for m, row in cells.items()}
+    killers = {m: {t for t, result in by.items() if result in KILLED} for m, by in outcomes.items()}
     package_stats: list[PackageStats] = []
     for package in sorted({str(m["package"]) for m in mutants.values()}):
         ids = [mid for mid, m in mutants.items() if str(m["package"]) == package]
-        run_ids = [mid for mid in ids if mid in cells and mid not in invalid]
-        killed_ids = [mid for mid in run_ids if killers[mid]]
-        package_stats.append(PackageStats(package, len(ids), len(set(ids) & invalid), len(run_ids), len(killed_ids), len(run_ids) - len(killed_ids)))
+        run_ids = [mid for mid in ids if mid in outcomes and mid not in invalid]
+        killed = sum(1 for mid in run_ids if killers[mid])
+        package_stats.append(PackageStats(package, len(ids), len(set(ids) & invalid), len(run_ids), killed, len(run_ids) - killed))
 
     survivors = [mutants[m] | {"text": None, "original": None} for m, by in killers.items() if not by and m not in invalid]
-    (out / "survivors.json").write_text(json.dumps(survivors, indent=1), encoding="utf-8")
 
     remaining = set(tests)
     redundant: dict[str, dict[str, list[str]]] = {}
@@ -106,9 +117,13 @@ def build_report(
         if all(set(others) & remaining for others in mine.values()):
             remaining.discard(test)
             redundant[test] = mine
+    return ReportSummary(tests, seconds, package_stats, survivors, redundant, unmeasured), matrix
 
-    (out / "redundant.json").write_text(json.dumps(redundant, indent=1), encoding="utf-8")
-    return ReportSummary(tests, seconds, package_stats, survivors, redundant, unmeasured)
+
+def _cell(result: str | None) -> str:
+    if result is None:
+        return ""
+    return KILLS.get(Result(result), ".")
 
 
 def format_report(summary: ReportSummary) -> str:

@@ -1,5 +1,7 @@
 import json
-from pathlib import Path
+from pathlib import Path, PurePath
+
+from mutmut.mutation.file_mutation import mutate_file_contents
 
 from pgmutate import cli, generate
 from pgmutate.config import Config
@@ -83,3 +85,23 @@ def test_generate_cli_with_explicit_flags(tmp_path: Path):
     cli.main(["generate", str(out), "--package", f"sample={src}"])
     saved = json.loads((out / "mutants.json").read_text(encoding="utf-8"))
     assert any(m["kind"] == "python" and m["package"] == "sample" for m in saved)
+
+
+def test_sql_file_mutants_build_records_from_text():
+    text = "CREATE OR REPLACE VIEW v AS SELECT id FROM t WHERE a = 1;"
+    records = generate._sql_file_mutants("v", "sql/v.sql", text, "db")
+    assert [r["id"] for r in records] == [f"v#{n}" for n in range(1, len(records) + 1)]
+    assert {r["language"] for r in records} == {"view"}
+    assert all(r["original"] == text and r["file"] == "sql/v.sql" for r in records)
+
+
+def test_file_mutants_build_python_and_pysql_records_from_code(tmp_path: Path, monkeypatch):
+    (tmp_path / "src").mkdir()
+    monkeypatch.chdir(tmp_path)
+    code = 'QUERY = "SELECT id FROM items WHERE active = true"\n\ndef add(a, b):\n    return a + b\n'
+    mutated = mutate_file_contents("demo/repo.py", code)
+    records = generate._file_mutants("demo", PurePath("demo/repo.py"), "src/demo/repo.py", code, mutated)
+    python = [r for r in records if r["kind"] == "python"]
+    assert {r["kind"] for r in records} == {"pysql", "python"}
+    assert all(r["function"] == "demo.repo.x_add" and r["line"] == 4 for r in python)
+    assert any(r["change"] == "-     return a + b / +     return a - b" for r in python)

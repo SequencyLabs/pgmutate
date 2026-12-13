@@ -3,6 +3,7 @@ import re
 from collections import Counter
 
 from pgmutate import sql
+from pgmutate.records import Kind
 
 QUERY = re.compile(r"\b(select|insert\s+into|update\s+\w+\s+set|delete\s+from|with\s+\w+\s+as)\b", re.I)
 PLACEHOLDER = re.compile(r"%(?:\([^)]*\))?[sbt]")
@@ -46,7 +47,7 @@ def mutants(path: str, code: str, package: str) -> list[dict[str, object]]:
             found.append(
                 {
                     "id": f"pysql:{path}:{node.lineno}#{index}",
-                    "kind": "pysql",
+                    "kind": Kind.PYSQL,
                     "package": package,
                     "file": path,
                     "line": node.lineno + mutant.line - 1,
